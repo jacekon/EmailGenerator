@@ -1,4 +1,23 @@
-#takes all eml files in a folder and extracts email addresses from them, removes duplicates and saves them into a text file
+"""
+Extracts email addresses from all .eml files in a folder, deduplicates, and saves to a text file.
+
+Usage:
+    python 00extractEmailAddresses-optional.py [input_dir] [output_file] [options]
+
+Arguments:
+    input_dir    Directory containing .eml files (default: eml-input-folder)
+    output_file  Output file with one email per line (default: emails.txt)
+
+Options:
+    --include-body      Also scan message bodies for email-like strings (slower, more noise)
+    --recursive         Recurse into subdirectories
+    --no-sort           Do not sort output (still unique)
+    --keep-duplicates   Keep duplicates in output
+
+Example:
+    python 00extractEmailAddresses-optional.py
+    python 00extractEmailAddresses-optional.py ./my-emails emails.txt --include-body --recursive
+"""
 
 import argparse
 import re
@@ -8,12 +27,14 @@ from email import policy
 from email.parser import BytesParser
 from email.utils import getaddresses
 
+DEFAULT_INPUT_DIR = "eml-input-folder"
+DEFAULT_OUTPUT_FILE = "00emails.txt"
+
 ADDRESS_HEADERS = [
     "from", "to", "cc", "bcc", "reply-to", "sender",
     "resent-from", "resent-to", "resent-cc", "resent-bcc", "delivered-to"
 ]
 
-# Basic, liberal email regex for body scanning
 EMAIL_REGEX = re.compile(r"[A-Za-z0-9._%+\-']+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
 def normalize_email(addr: str) -> str | None:
@@ -41,7 +62,6 @@ def extract_addresses_from_headers(msg) -> set[str]:
         values = msg.get_all(header, [])
         if not values:
             continue
-        # getaddresses expects list of strings
         pairs = getaddresses([str(v) for v in values])
         for _, email_addr in pairs:
             norm = normalize_email(email_addr)
@@ -51,18 +71,15 @@ def extract_addresses_from_headers(msg) -> set[str]:
 
 def extract_from_nested_messages(msg) -> set[str]:
     found: set[str] = set()
-    # Walk parts; recurse into embedded message/rfc822
     for part in msg.walk():
         ctype = part.get_content_type()
         if ctype == "message/rfc822" or part.get_content_maintype() == "message":
             payload = part.get_payload()
-            # payload can be a list of messages or a single message
             if isinstance(payload, list):
                 for nested in payload:
                     found |= extract_all_from_message(nested, include_body=False)
             else:
                 try:
-                    # Some libs return a Message object directly
                     found |= extract_all_from_message(payload, include_body=False)
                 except Exception:
                     pass
@@ -75,7 +92,6 @@ def extract_addresses_from_body(msg) -> set[str]:
             try:
                 text = part.get_content()
             except Exception:
-                # Fallback manual decode if needed
                 try:
                     text = part.get_payload(decode=True)
                     if isinstance(text, (bytes, bytearray)):
@@ -107,8 +123,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Extract email addresses from .eml files in a folder."
     )
-    parser.add_argument("input_dir", help="Path to directory containing .eml files")
-    parser.add_argument("output_file", help="Path to output file (one email per line)")
+    parser.add_argument("input_dir", nargs="?", default=DEFAULT_INPUT_DIR, help="Path to directory containing .eml files")
+    parser.add_argument("output_file", nargs="?", default=DEFAULT_OUTPUT_FILE, help="Path to output file (one email per line)")
     parser.add_argument("--include-body", action="store_true", help="Also scan message bodies for email-like strings")
     parser.add_argument("--recursive", action="store_true", help="Recurse into subdirectories") 
     parser.add_argument("--no-sort", dest="sort", action="store_false", default=True,
@@ -146,15 +162,13 @@ def main():
         except Exception as e:
             print(f"Warning: Failed to parse {eml_path}: {e}", file=sys.stderr)
 
-    # Prepare output list
     if args.keep_duplicates:
-        out_list = all_addresses  # list[str]
+        out_list = all_addresses
     else:
-        out_list = list(all_addresses)  # unique
+        out_list = list(all_addresses)
         if args.sort:
             out_list.sort()
 
-    # Write output
     out_path = Path(args.output_file)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8", newline="\n") as f:

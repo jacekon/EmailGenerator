@@ -1,0 +1,13 @@
+*.txt
+!04progress-of-opened.txt
+
+eml-input-folder/*
+!eml-input-folder/.gitkeep
+
+emails-used-in-previous-campaigns/*
+!emails-used-in-previous-campaigns/.gitkeep
+
+output_emails/*
+!output_emails/.gitkeep
+
+.DS_Store
